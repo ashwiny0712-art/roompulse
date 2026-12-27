@@ -1,0 +1,656 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+    // Pillar 1 / Global Safety Net: default deny
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    // ------------------------------------------------------------------------
+    // Global Primitives
+    // ------------------------------------------------------------------------
+    function incoming() {
+      return request.resource.data;
+    }
+
+    function existing() {
+      return resource.data;
+    }
+
+    function isValidId(id) {
+      return id is string && id.size() >= 1 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function isValidShortId(id) {
+      return id is string && id.size() >= 1 && id.size() <= 64 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function isVerified() {
+      return isSignedIn() && request.auth.token.email is string;
+    }
+
+    function isOwner(uid) {
+      return isSignedIn() && request.auth.uid == uid;
+    }
+
+    function isBootstrappedAdmin() {
+      return isSignedIn()
+        && request.auth.token.email_verified == true
+        && request.auth.token.email == 'ashwiny07.12@gmail.com';
+    }
+
+    function hasProfile() {
+      return isSignedIn() && exists(/databases/$(database)/documents/users/$(request.auth.uid));
+    }
+
+    function userDoc() {
+      return get(/databases/$(database)/documents/users/$(request.auth.uid)).data;
+    }
+
+    function isActiveUser() {
+      return isVerified() && hasProfile() && userDoc().active == true;
+    }
+
+    function currentRole() {
+      return userDoc().role;
+    }
+
+    function isAdmin() {
+      return isBootstrappedAdmin() || (isActiveUser() && userDoc().role == 'admin');
+    }
+
+    function hasPerm(perm) {
+      return isActiveUser() && perm in userDoc().permissions;
+    }
+
+    function isValidRole(r) {
+      return r is string && r in ['student', 'committee', 'faculty', 'staff', 'admin'];
+    }
+
+    function allPermissionKeys() {
+      return [
+        'view_availability',
+        'change_availability',
+        'edit_schedule',
+        'manage_allocations',
+        'request_bookings',
+        'approve_bookings',
+        'import_timetable',
+        'report_issues',
+        'resolve_issues',
+        'manage_users'
+      ];
+    }
+
+    function isValidPermissions(perms) {
+      return perms is list
+        && perms.size() >= 1
+        && perms.size() <= 10
+        && perms[0] is string
+        && 'view_availability' in perms
+        && perms.hasOnly(allPermissionKeys());
+    }
+
+    function isValidSelfSignupPermissions(role, perms) {
+      return (role == 'student'
+        && perms.size() == 1
+        && perms.hasOnly(['view_availability']))
+      || (role == 'faculty'
+        && perms.hasOnly([
+          'view_availability',
+          'change_availability',
+          'edit_schedule',
+          'request_bookings',
+          'approve_bookings',
+          'import_timetable',
+          'report_issues',
+          'resolve_issues'
+        ]))
+      || (role == 'staff'
+        && perms.hasOnly([
+          'view_availability',
+          'manage_allocations',
+          'request_bookings',
+          'approve_bookings',
+          'report_issues',
+          'resolve_issues'
+        ]));
+    }
+
+    function isValidTime(t) {
+      return t is string && t.size() == 5 && t.matches('^([01]\\d|2[0-3]):([0-5]\\d)$');
+    }
+
+    function isValidOptionalTime(t) {
+      return t is string && t.size() <= 5 && t.matches('^$|^([01]\\d|2[0-3]):([0-5]\\d)$');
+    }
+
+    function isValidDate(d) {
+      return d is string && d.size() == 10 && d.matches('^\\d{4}-\\d{2}-\\d{2}$');
+    }
+
+    // ------------------------------------------------------------------------
+    // Validation Blueprints (Anti-Update-Gap)
+    // ------------------------------------------------------------------------
+    function isValidUserProfile(data) {
+      return data.keys().hasAll(['uid', 'name', 'email', 'role', 'department', 'permissions', 'active', 'createdAt', 'lastLoginAt'])
+        && data.keys().hasOnly(['uid', 'name', 'email', 'role', 'department', 'permissions', 'active', 'createdAt', 'lastLoginAt'])
+        && isValidId(data.uid)
+        && data.name is string && data.name.size() >= 1 && data.name.size() <= 80
+        && data.email is string && data.email.size() >= 3 && data.email.size() <= 120
+        && isValidRole(data.role)
+        && data.department is string && data.department.size() <= 80
+        && isValidPermissions(data.permissions)
+        && data.active is bool
+        && data.createdAt is timestamp
+        && data.lastLoginAt is timestamp;
+    }
+
+    function isValidUserNotifState(data) {
+      return data.keys().hasAll(['readIds', 'updatedAt'])
+        && data.keys().hasOnly(['readIds', 'updatedAt'])
+        && data.readIds is list
+        && data.readIds.size() <= 80
+        && (data.readIds.size() == 0 || data.readIds[0] is string)
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidDirectoryMember(data) {
+      return data.keys().hasAll(['uid', 'name', 'role', 'department', 'updatedAt'])
+        && data.keys().hasOnly(['uid', 'name', 'role', 'department', 'updatedAt'])
+        && isValidId(data.uid)
+        && data.name is string && data.name.size() >= 1 && data.name.size() <= 80
+        && isValidRole(data.role)
+        && data.department is string && data.department.size() <= 80
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidRoleTemplate(data) {
+      return data.keys().hasAll(['role', 'permissions', 'updatedAt'])
+        && data.keys().hasOnly(['role', 'permissions', 'updatedAt'])
+        && isValidRole(data.role)
+        && isValidPermissions(data.permissions)
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidRoom(data) {
+      return data.keys().hasAll([
+          'id', 'roomNumber', 'name', 'floor', 'category', 'capacity',
+          'amenities', 'manualOverride', 'overrideNote', 'overrideStartTime',
+          'overrideUntil', 'overrideBy', 'overrideUpdatedAt', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'id', 'roomNumber', 'name', 'floor', 'category', 'capacity',
+          'amenities', 'manualOverride', 'overrideNote', 'overrideStartTime',
+          'overrideUntil', 'overrideBy', 'overrideUpdatedAt', 'updatedAt'
+        ])
+        && isValidShortId(data.id)
+        && data.roomNumber is string && data.roomNumber.size() >= 1 && data.roomNumber.size() <= 12
+        && data.name is string && data.name.size() >= 1 && data.name.size() <= 60
+        && data.floor is int && data.floor >= 1 && data.floor <= 4
+        && data.category is string && data.category in [
+          'classroom', 'computer_lab', 'ai_lab', 'science_lab',
+          'electronics_lab', 'electrical_lab', 'language_lab'
+        ]
+        && data.capacity is int && data.capacity >= 5 && data.capacity <= 300
+        && data.amenities is list && data.amenities.size() <= 10
+        && (data.amenities.size() == 0 || data.amenities[0] is string)
+        && data.manualOverride is string && data.manualOverride in ['none', 'free', 'occupied', 'maintenance']
+        && data.overrideNote is string && data.overrideNote.size() <= 180
+        && isValidOptionalTime(data.overrideStartTime)
+        && isValidOptionalTime(data.overrideUntil)
+        && data.overrideBy is string && data.overrideBy.size() <= 80
+        && (data.overrideUpdatedAt == null || data.overrideUpdatedAt is timestamp)
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidSlot(data) {
+      return data.keys().hasAll([
+          'id', 'roomId', 'dayOfWeek', 'startTime', 'endTime',
+          'subject', 'division', 'facultyId', 'facultyName', 'status',
+          'createdAt', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'id', 'roomId', 'dayOfWeek', 'startTime', 'endTime',
+          'subject', 'division', 'facultyId', 'facultyName', 'status',
+          'createdAt', 'updatedAt'
+        ])
+        && isValidShortId(data.id)
+        && isValidShortId(data.roomId)
+        && data.dayOfWeek is string && data.dayOfWeek in ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat']
+        && isValidTime(data.startTime)
+        && isValidTime(data.endTime)
+        && data.endTime > data.startTime
+        && data.subject is string && data.subject.size() >= 2 && data.subject.size() <= 100
+        && data.division is string && data.division.size() >= 1 && data.division.size() <= 40
+        && isValidId(data.facultyId)
+        && data.facultyName is string && data.facultyName.size() >= 1 && data.facultyName.size() <= 80
+        && data.status is string && data.status in ['scheduled', 'cancelled', 'rescheduled']
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidBooking(data) {
+      return data.keys().hasAll([
+          'id', 'roomId', 'date', 'startTime', 'endTime', 'purpose',
+          'organizer', 'requestedById', 'requestedByName', 'status',
+          'approvedBy', 'decisionNote', 'createdAt', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'id', 'roomId', 'date', 'startTime', 'endTime', 'purpose',
+          'organizer', 'requestedById', 'requestedByName', 'status',
+          'approvedBy', 'decisionNote', 'createdAt', 'updatedAt'
+        ])
+        && isValidShortId(data.id)
+        && isValidShortId(data.roomId)
+        && isValidDate(data.date)
+        && isValidTime(data.startTime)
+        && isValidTime(data.endTime)
+        && data.endTime > data.startTime
+        && data.purpose is string && data.purpose.size() >= 3 && data.purpose.size() <= 140
+        && data.organizer is string && data.organizer.size() >= 1 && data.organizer.size() <= 80
+        && isValidId(data.requestedById)
+        && data.requestedByName is string && data.requestedByName.size() >= 1 && data.requestedByName.size() <= 80
+        && data.status is string && data.status in ['pending', 'approved', 'rejected']
+        && (data.approvedBy == null || (data.approvedBy is string && data.approvedBy.size() <= 80))
+        && data.decisionNote is string && data.decisionNote.size() <= 200
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidIssue(data) {
+      return data.keys().hasAll([
+          'id', 'roomId', 'category', 'description', 'status', 'reportCount',
+          'reporters', 'reportedById', 'reportedByName', 'createdAt',
+          'updatedAt', 'resolvedAt'
+        ])
+        && data.keys().hasOnly([
+          'id', 'roomId', 'category', 'description', 'status', 'reportCount',
+          'reporters', 'reportedById', 'reportedByName', 'createdAt',
+          'updatedAt', 'resolvedAt'
+        ])
+        && isValidShortId(data.id)
+        && isValidShortId(data.roomId)
+        && data.category is string && data.category in ['AC', 'Projector', 'Wi-Fi', 'Power', 'Seating', 'Other']
+        && data.description is string && data.description.size() >= 4 && data.description.size() <= 600
+        && data.status is string && data.status in ['open', 'in_progress', 'resolved']
+        && data.reportCount is int && data.reportCount >= 1 && data.reportCount <= 500
+        && data.reporters is list && data.reporters.size() >= 1 && data.reporters.size() <= 25
+        && data.reporters[0] is string
+        && isValidId(data.reportedById)
+        && data.reportedByName is string && data.reportedByName.size() >= 1 && data.reportedByName.size() <= 80
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp
+        && (data.resolvedAt == null || data.resolvedAt is timestamp);
+    }
+
+    function isValidNotification(data) {
+      return data.keys().hasAll([
+          'id', 'kind', 'title', 'message', 'roomId',
+          'createdBy', 'createdById', 'targetRoles', 'createdAt'
+        ])
+        && data.keys().hasOnly([
+          'id', 'kind', 'title', 'message', 'roomId',
+          'createdBy', 'createdById', 'targetRoles', 'createdAt'
+        ])
+        && isValidShortId(data.id)
+        && data.kind is string && data.kind in ['availability', 'schedule', 'booking', 'issue', 'role', 'import']
+        && data.title is string && data.title.size() >= 1 && data.title.size() <= 120
+        && data.message is string && data.message.size() >= 1 && data.message.size() <= 400
+        && data.roomId is string && data.roomId.size() <= 64
+        && data.createdBy is string && data.createdBy.size() >= 1 && data.createdBy.size() <= 80
+        && isValidId(data.createdById)
+        && data.targetRoles is list
+        && data.targetRoles.size() >= 1
+        && data.targetRoles.size() <= 5
+        && data.targetRoles[0] is string
+        && data.targetRoles.hasOnly(['student', 'committee', 'faculty', 'staff', 'admin'])
+        && data.createdAt is timestamp;
+    }
+
+    function isValidCampusMeta(data) {
+      return data.keys().hasAll(['seeded', 'version', 'totalRooms', 'seededBy', 'seededAt'])
+        && data.keys().hasOnly(['seeded', 'version', 'totalRooms', 'seededBy', 'seededAt'])
+        && data.seeded is bool
+        && data.version is int && data.version >= 1 && data.version <= 100
+        && data.totalRooms is int && data.totalRooms >= 0 && data.totalRooms <= 500
+        && isValidId(data.seededBy)
+        && data.seededAt is timestamp;
+    }
+
+    function isValidPublicSummary(data) {
+      return data.keys().hasAll([
+          'totalRooms', 'freeRooms', 'occupiedRooms',
+          'pendingOrMaintenanceRooms', 'floors', 'openIssueClusters', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'totalRooms', 'freeRooms', 'occupiedRooms',
+          'pendingOrMaintenanceRooms', 'floors', 'openIssueClusters', 'updatedAt'
+        ])
+        && data.totalRooms is int && data.totalRooms >= 0 && data.totalRooms <= 500
+        && data.freeRooms is int && data.freeRooms >= 0 && data.freeRooms <= 500
+        && data.occupiedRooms is int && data.occupiedRooms >= 0 && data.occupiedRooms <= 500
+        && data.pendingOrMaintenanceRooms is int && data.pendingOrMaintenanceRooms >= 0 && data.pendingOrMaintenanceRooms <= 500
+        && data.floors is int && data.floors >= 1 && data.floors <= 20
+        && data.openIssueClusters is int && data.openIssueClusters >= 0 && data.openIssueClusters <= 500
+        && data.updatedAt is timestamp;
+    }
+
+    // ------------------------------------------------------------------------
+    // 1. Private User Profiles (PII isolated to owner or admin)
+    // ------------------------------------------------------------------------
+    match /users/{uid} {
+      allow get: if isValidId(uid) && (isOwner(uid) || isAdmin());
+      allow list: if isAdmin();
+
+      allow create: if isVerified()
+        && isValidId(uid)
+        && isValidUserProfile(incoming())
+        && incoming().uid == uid
+        && incoming().createdAt == request.time
+        && incoming().lastLoginAt == request.time
+        && (
+          (isOwner(uid)
+            && incoming().email == request.auth.token.email
+            && incoming().active == true
+            && (
+              (isBootstrappedAdmin() && incoming().role == 'admin')
+              || (incoming().role in ['student', 'faculty', 'staff']
+                && isValidSelfSignupPermissions(incoming().role, incoming().permissions))
+            ))
+          || isAdmin()
+        );
+
+      allow update: if isVerified()
+        && isValidId(uid)
+        && isValidUserProfile(incoming())
+        && incoming().uid == existing().uid
+        && incoming().email == existing().email
+        && incoming().createdAt == existing().createdAt
+        && (
+          (isAdmin()
+            && incoming().diff(existing()).affectedKeys().hasOnly(['name', 'department', 'role', 'permissions', 'active', 'lastLoginAt']))
+          || (isOwner(uid)
+            && incoming().lastLoginAt == request.time
+            && incoming().diff(existing()).affectedKeys().hasOnly(['name', 'department', 'lastLoginAt']))
+        );
+
+      allow delete: if isAdmin() && isValidId(uid) && uid != request.auth.uid;
+
+      // Per-user read notification state (bounded array, zero shared write contention)
+      match /meta/notifications {
+        allow get: if isValidId(uid) && isOwner(uid);
+        allow create, update: if isVerified()
+          && isValidId(uid)
+          && isOwner(uid)
+          && isValidUserNotifState(incoming())
+          && incoming().updatedAt == request.time;
+        allow delete: if isOwner(uid) && isValidId(uid);
+      }
+    }
+
+    // ------------------------------------------------------------------------
+    // 2. Public Non-PII Campus Directory (no emails)
+    // ------------------------------------------------------------------------
+    match /directory/{uid} {
+      allow get: if isValidId(uid) && (isActiveUser() || isAdmin() || isOwner(uid));
+      allow list: if isActiveUser() || isAdmin();
+      allow create, update: if isVerified()
+        && isValidId(uid)
+        && isValidDirectoryMember(incoming())
+        && incoming().uid == uid
+        && incoming().updatedAt == request.time
+        && (
+          isAdmin()
+          || (isOwner(uid) && (
+            (hasProfile() && incoming().role == currentRole())
+            || (existsAfter(/databases/$(database)/documents/users/$(request.auth.uid))
+              && incoming().role == getAfter(/databases/$(database)/documents/users/$(request.auth.uid)).data.role)
+          ))
+        );
+      allow delete: if isAdmin() && isValidId(uid);
+    }
+
+    // ------------------------------------------------------------------------
+    // 3. Role Permission Templates
+    // ------------------------------------------------------------------------
+    match /roleTemplates/{role} {
+      allow get: if isValidRole(role) && (isActiveUser() || isAdmin());
+      allow list: if isActiveUser() || isAdmin();
+      allow create, update: if isAdmin()
+        && isValidRole(role)
+        && isValidRoleTemplate(incoming())
+        && incoming().role == role
+        && incoming().updatedAt == request.time
+        && (role == 'faculty' || !('change_availability' in incoming().permissions))
+        && (role != 'admin' || 'manage_users' in incoming().permissions);
+      allow delete: if false;
+    }
+
+    // ------------------------------------------------------------------------
+    // 4. Campus Rooms & Labs (37 docs across Floors 1-4)
+    // ------------------------------------------------------------------------
+    match /rooms/{roomId} {
+      allow get: if isValidShortId(roomId) && (isActiveUser() || isAdmin());
+      allow list: if isActiveUser() || isAdmin();
+      allow create: if isAdmin()
+        && isValidShortId(roomId)
+        && isValidRoom(incoming())
+        && incoming().id == roomId
+        && incoming().updatedAt == request.time;
+
+      allow update: if isVerified()
+        && isValidShortId(roomId)
+        && isValidRoom(incoming())
+        && incoming().id == existing().id
+        && incoming().updatedAt == request.time
+        && (
+          // ONLY faculty can change class/lab availability overrides
+          (isActiveUser()
+            && currentRole() == 'faculty'
+            && hasPerm('change_availability')
+            && incoming().diff(existing()).affectedKeys().hasOnly([
+              'manualOverride', 'overrideNote', 'overrideStartTime',
+              'overrideUntil', 'overrideBy', 'overrideUpdatedAt', 'updatedAt'
+            ]))
+          // Admin and staff with manage_allocations may update room metadata only
+          || ((isAdmin() || hasPerm('manage_allocations'))
+            && incoming().diff(existing()).affectedKeys().hasOnly([
+              'name', 'capacity', 'amenities', 'updatedAt'
+            ]))
+        );
+
+      allow delete: if isAdmin() && isValidShortId(roomId);
+    }
+
+    // ------------------------------------------------------------------------
+    // 5. Timetable Slots (Teaching Schedule)
+    // ------------------------------------------------------------------------
+    match /timetableSlots/{slotId} {
+      allow get: if isValidShortId(slotId) && (isActiveUser() || isAdmin());
+      allow list: if isActiveUser() || isAdmin();
+
+      allow create: if isVerified()
+        && isValidShortId(slotId)
+        && isValidSlot(incoming())
+        && incoming().id == slotId
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time
+        && (isAdmin() || hasPerm('manage_allocations') || hasPerm('edit_schedule') || hasPerm('import_timetable'))
+        && exists(/databases/$(database)/documents/rooms/$(incoming().roomId));
+
+      allow update: if isVerified()
+        && isValidShortId(slotId)
+        && isValidSlot(incoming())
+        && incoming().id == existing().id
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && exists(/databases/$(database)/documents/rooms/$(incoming().roomId))
+        && (
+          isAdmin()
+          || hasPerm('manage_allocations')
+          || (hasPerm('edit_schedule') && existing().facultyId == request.auth.uid)
+        )
+        && incoming().diff(existing()).affectedKeys().hasOnly([
+          'roomId', 'dayOfWeek', 'startTime', 'endTime', 'subject',
+          'division', 'facultyId', 'facultyName', 'status', 'updatedAt'
+        ]);
+
+      allow delete: if isVerified()
+        && isValidShortId(slotId)
+        && (
+          isAdmin()
+          || hasPerm('manage_allocations')
+          || (hasPerm('edit_schedule') && existing().facultyId == request.auth.uid)
+        );
+    }
+
+    // ------------------------------------------------------------------------
+    // 6. Booking Requests (Terminal state locked)
+    // ------------------------------------------------------------------------
+    match /bookingRequests/{bookingId} {
+      allow get: if isValidShortId(bookingId) && (isActiveUser() || isAdmin());
+      allow list: if isActiveUser() || isAdmin();
+
+      allow create: if isVerified()
+        && isValidShortId(bookingId)
+        && isValidBooking(incoming())
+        && incoming().id == bookingId
+        && incoming().requestedById == request.auth.uid
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time
+        && (isAdmin() || hasPerm('request_bookings') || hasPerm('approve_bookings'))
+        && (incoming().status == 'pending' || (incoming().status == 'approved' && (isAdmin() || hasPerm('approve_bookings'))))
+        && exists(/databases/$(database)/documents/rooms/$(incoming().roomId));
+
+      allow update: if isVerified()
+        && isValidShortId(bookingId)
+        && isValidBooking(incoming())
+        && incoming().id == existing().id
+        && incoming().roomId == existing().roomId
+        && incoming().requestedById == existing().requestedById
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && (
+          isAdmin()
+          || (hasPerm('approve_bookings')
+            && existing().status == 'pending'
+            && incoming().status in ['approved', 'rejected'])
+        )
+        && incoming().diff(existing()).affectedKeys().hasOnly([
+          'status', 'approvedBy', 'decisionNote', 'updatedAt'
+        ]);
+
+      allow delete: if isVerified()
+        && isValidShortId(bookingId)
+        && (isAdmin() || (existing().requestedById == request.auth.uid && existing().status == 'pending'));
+    }
+
+    // ------------------------------------------------------------------------
+    // 7. Equipment Issues (Auto-Triage Clustering)
+    // ------------------------------------------------------------------------
+    match /equipmentIssues/{issueId} {
+      allow get: if isValidShortId(issueId) && (isActiveUser() || isAdmin());
+      allow list: if isActiveUser() || isAdmin();
+
+      allow create: if isVerified()
+        && isValidShortId(issueId)
+        && isValidIssue(incoming())
+        && incoming().id == issueId
+        && incoming().reportedById == request.auth.uid
+        && incoming().status == 'open'
+        && incoming().reportCount == 1
+        && incoming().resolvedAt == null
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time
+        && (isAdmin() || hasPerm('report_issues') || hasPerm('resolve_issues'))
+        && exists(/databases/$(database)/documents/rooms/$(incoming().roomId));
+
+      allow update: if isVerified()
+        && isValidShortId(issueId)
+        && isValidIssue(incoming())
+        && incoming().id == existing().id
+        && incoming().roomId == existing().roomId
+        && incoming().category == existing().category
+        && incoming().reportedById == existing().reportedById
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && (
+          ((isAdmin() || hasPerm('resolve_issues'))
+            && incoming().diff(existing()).affectedKeys().hasOnly([
+              'status', 'description', 'reportCount', 'reporters', 'updatedAt', 'resolvedAt'
+            ]))
+          || (hasPerm('report_issues')
+            && existing().status != 'resolved'
+            && incoming().status == existing().status
+            && incoming().reportCount == existing().reportCount + 1
+            && incoming().diff(existing()).affectedKeys().hasOnly([
+              'description', 'reportCount', 'reporters', 'updatedAt'
+            ]))
+        );
+
+      allow delete: if isAdmin() && isValidShortId(issueId);
+    }
+
+    // ------------------------------------------------------------------------
+    // 8. Role-Targeted Real-Time Notifications (Query-Enforced)
+    // ------------------------------------------------------------------------
+    match /notifications/{notifId} {
+      allow get: if isValidShortId(notifId) && (isAdmin() || (isActiveUser() && currentRole() in existing().targetRoles));
+      allow list: if isAdmin() || (isActiveUser() && currentRole() in resource.data.targetRoles);
+
+      allow create: if isVerified()
+        && isValidShortId(notifId)
+        && isValidNotification(incoming())
+        && incoming().id == notifId
+        && incoming().createdById == request.auth.uid
+        && incoming().createdAt == request.time
+        && (
+          (isAdmin() && incoming().kind != 'availability')
+          || (incoming().kind == 'availability'
+            && isActiveUser()
+            && currentRole() == 'faculty'
+            && hasPerm('change_availability')
+            && incoming().targetRoles.size() == 1
+            && incoming().targetRoles.hasOnly(['student']))
+          || (incoming().kind in ['schedule', 'import']
+            && (isAdmin() || hasPerm('edit_schedule') || hasPerm('manage_allocations') || hasPerm('import_timetable'))
+            && incoming().targetRoles.size() == 1
+            && incoming().targetRoles.hasOnly(['student']))
+          || (incoming().kind in ['booking', 'issue']
+            && (isAdmin() || hasPerm('request_bookings') || hasPerm('approve_bookings') || hasPerm('report_issues') || hasPerm('resolve_issues')))
+        );
+
+      allow update: if false;
+      allow delete: if isAdmin() && isValidShortId(notifId);
+    }
+
+    // ------------------------------------------------------------------------
+    // 9. One-Time Campus Setup Metadata
+    // ------------------------------------------------------------------------
+    match /meta/campus {
+      allow get: if isActiveUser() || isAdmin();
+      allow create, update: if isAdmin()
+        && isValidCampusMeta(incoming())
+        && incoming().seededBy == request.auth.uid
+        && incoming().seededAt == request.time;
+      allow delete: if false;
+    }
+
+    // ------------------------------------------------------------------------
+    // 10. Public Non-PII Summary Counts (Login Screen Hero)
+    // ------------------------------------------------------------------------
+    match /publicSummary/live {
+      allow get: if true;
+      allow create, update: if isVerified()
+        && isValidPublicSummary(incoming())
+        && incoming().updatedAt == request.time
+        && (isAdmin() || (isActiveUser() && currentRole() == 'faculty' && hasPerm('change_availability')) || hasPerm('resolve_issues'));
+      allow delete: if false;
+    }
+  }
+}

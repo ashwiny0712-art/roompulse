@@ -1,0 +1,17 @@
+{
+  "name": "RoomPulse — TSEC Campus Solution",
+  "short_name": "RoomPulse",
+  "description": "Live classroom, lab, and facility finder with real-time availability and schedule updates.",
+  "start_url": "/",
+  "display": "standalone",
+  "background_color": "#FFFFFF",
+  "theme_color": "#0B2545",
+  "icons": [
+    {
+      "src": "/assets/aistudio/Gemini_Generated_Image_05815de2d69b9b60_427dd4be.png",
+      "sizes": "1024x1024",
+      "type": "image/png",
+      "purpose": "any"
+    }
+  ]
+}

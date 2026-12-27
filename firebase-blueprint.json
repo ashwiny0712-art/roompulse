@@ -1,0 +1,538 @@
+{
+  "entities": {
+    "UserProfile": {
+      "title": "User Profile",
+      "description": "Private campus member profile with RBAC role, permissions, and login metadata. Readable only by owner or administrator.",
+      "type": "object",
+      "properties": {
+        "uid": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "name": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 80
+        },
+        "email": {
+          "type": "string",
+          "format": "email",
+          "maxLength": 120
+        },
+        "role": {
+          "type": "string",
+          "enum": ["student", "committee", "faculty", "staff", "admin"]
+        },
+        "department": {
+          "type": "string",
+          "maxLength": 80
+        },
+        "permissions": {
+          "type": "array"
+        },
+        "active": {
+          "type": "boolean"
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "lastLoginAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": ["uid", "name", "email", "role", "department", "permissions", "active", "createdAt", "lastLoginAt"]
+    },
+    "UserNotificationState": {
+      "title": "User Notification Read State",
+      "description": "Per-user bounded list of read notification IDs stored under users/{uid}/meta/notifications to prevent shared write contention.",
+      "type": "object",
+      "properties": {
+        "readIds": {
+          "type": "array"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": ["readIds", "updatedAt"]
+    },
+    "DirectoryMember": {
+      "title": "Directory Member",
+      "description": "Non-PII public campus directory entry (no email address) used to display faculty and staff names on schedules.",
+      "type": "object",
+      "properties": {
+        "uid": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "name": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 80
+        },
+        "role": {
+          "type": "string",
+          "enum": ["student", "committee", "faculty", "staff", "admin"]
+        },
+        "department": {
+          "type": "string",
+          "maxLength": 80
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": ["uid", "name", "role", "department", "updatedAt"]
+    },
+    "RoleTemplate": {
+      "title": "Role Permission Template",
+      "description": "Baseline permission array for each campus role managed by administrators.",
+      "type": "object",
+      "properties": {
+        "role": {
+          "type": "string",
+          "enum": ["student", "committee", "faculty", "staff", "admin"]
+        },
+        "permissions": {
+          "type": "array"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": ["role", "permissions", "updatedAt"]
+    },
+    "CampusRoom": {
+      "title": "Campus Room",
+      "description": "Classroom or laboratory record on Floors 1-4 including manual availability override, detail note, and optional start/end time window.",
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 64,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "roomNumber": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 12
+        },
+        "name": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 60
+        },
+        "floor": {
+          "type": "integer"
+        },
+        "category": {
+          "type": "string",
+          "enum": ["classroom", "computer_lab", "ai_lab", "science_lab", "electronics_lab", "electrical_lab", "language_lab"]
+        },
+        "capacity": {
+          "type": "integer"
+        },
+        "amenities": {
+          "type": "array"
+        },
+        "manualOverride": {
+          "type": "string",
+          "enum": ["none", "free", "occupied", "maintenance"]
+        },
+        "overrideNote": {
+          "type": "string",
+          "maxLength": 180
+        },
+        "overrideStartTime": {
+          "type": "string",
+          "maxLength": 5,
+          "pattern": "^$|^([01]\\d|2[0-3]):([0-5]\\d)$"
+        },
+        "overrideUntil": {
+          "type": "string",
+          "maxLength": 5,
+          "pattern": "^$|^([01]\\d|2[0-3]):([0-5]\\d)$"
+        },
+        "overrideBy": {
+          "type": "string",
+          "maxLength": 80
+        },
+        "overrideUpdatedAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": ["id", "roomNumber", "name", "floor", "category", "capacity", "amenities", "manualOverride", "overrideNote", "overrideStartTime", "overrideUntil", "overrideBy", "updatedAt"]
+    },
+    "TimetableSlot": {
+      "title": "Timetable Slot",
+      "description": "Recurring weekly lecture or lab practical slot mapped to a campus room.",
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 64,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "roomId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 64,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "dayOfWeek": {
+          "type": "string",
+          "enum": ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat"]
+        },
+        "startTime": {
+          "type": "string",
+          "maxLength": 5,
+          "pattern": "^([01]\\d|2[0-3]):([0-5]\\d)$"
+        },
+        "endTime": {
+          "type": "string",
+          "maxLength": 5,
+          "pattern": "^([01]\\d|2[0-3]):([0-5]\\d)$"
+        },
+        "subject": {
+          "type": "string",
+          "minLength": 2,
+          "maxLength": 100
+        },
+        "division": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 40
+        },
+        "facultyId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "facultyName": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 80
+        },
+        "status": {
+          "type": "string",
+          "enum": ["scheduled", "cancelled", "rescheduled"]
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": ["id", "roomId", "dayOfWeek", "startTime", "endTime", "subject", "division", "facultyId", "facultyName", "status", "createdAt", "updatedAt"]
+    },
+    "BookingRequest": {
+      "title": "Booking Request",
+      "description": "Club, seminar, or event reservation request with terminal-state approval locking.",
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 64,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "roomId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 64,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "date": {
+          "type": "string",
+          "maxLength": 10,
+          "pattern": "^\\d{4}-\\d{2}-\\d{2}$"
+        },
+        "startTime": {
+          "type": "string",
+          "maxLength": 5,
+          "pattern": "^([01]\\d|2[0-3]):([0-5]\\d)$"
+        },
+        "endTime": {
+          "type": "string",
+          "maxLength": 5,
+          "pattern": "^([01]\\d|2[0-3]):([0-5]\\d)$"
+        },
+        "purpose": {
+          "type": "string",
+          "minLength": 3,
+          "maxLength": 140
+        },
+        "organizer": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 80
+        },
+        "requestedById": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "requestedByName": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 80
+        },
+        "status": {
+          "type": "string",
+          "enum": ["pending", "approved", "rejected"]
+        },
+        "approvedBy": {
+          "type": "string",
+          "maxLength": 80
+        },
+        "decisionNote": {
+          "type": "string",
+          "maxLength": 200
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": ["id", "roomId", "date", "startTime", "endTime", "purpose", "organizer", "requestedById", "requestedByName", "status", "decisionNote", "createdAt", "updatedAt"]
+    },
+    "EquipmentIssue": {
+      "title": "Equipment Issue",
+      "description": "Clustered facility health ticket (AC, Projector, Wi-Fi, Power, Seating, Other).",
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 64,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "roomId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 64,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "category": {
+          "type": "string",
+          "enum": ["AC", "Projector", "Wi-Fi", "Power", "Seating", "Other"]
+        },
+        "description": {
+          "type": "string",
+          "minLength": 4,
+          "maxLength": 600
+        },
+        "status": {
+          "type": "string",
+          "enum": ["open", "in_progress", "resolved"]
+        },
+        "reportCount": {
+          "type": "integer"
+        },
+        "reporters": {
+          "type": "array"
+        },
+        "reportedById": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "reportedByName": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 80
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "resolvedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": ["id", "roomId", "category", "description", "status", "reportCount", "reporters", "reportedById", "reportedByName", "createdAt", "updatedAt"]
+    },
+    "Notification": {
+      "title": "Campus Notification",
+      "description": "Role-targeted real-time campus alert. Availability/schedule updates target students only.",
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 64,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "kind": {
+          "type": "string",
+          "enum": ["availability", "schedule", "booking", "issue", "role", "import"]
+        },
+        "title": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 120
+        },
+        "message": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 400
+        },
+        "roomId": {
+          "type": "string",
+          "maxLength": 64
+        },
+        "createdBy": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 80
+        },
+        "createdById": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "targetRoles": {
+          "type": "array"
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": ["id", "kind", "title", "message", "roomId", "createdBy", "createdById", "targetRoles", "createdAt"]
+    },
+    "CampusMeta": {
+      "title": "Campus Setup Metadata",
+      "description": "One-time initialization sentinel tracking whether the 4-floor TSEC campus directory has been seeded.",
+      "type": "object",
+      "properties": {
+        "seeded": {
+          "type": "boolean"
+        },
+        "version": {
+          "type": "integer"
+        },
+        "totalRooms": {
+          "type": "integer"
+        },
+        "seededBy": {
+          "type": "string",
+          "maxLength": 128
+        },
+        "seededAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": ["seeded", "version", "totalRooms", "seededBy", "seededAt"]
+    },
+    "PublicSummary": {
+      "title": "Public Campus Summary",
+      "description": "Aggregate non-PII room counts displayed on the sign-in screen.",
+      "type": "object",
+      "properties": {
+        "totalRooms": {
+          "type": "integer"
+        },
+        "freeRooms": {
+          "type": "integer"
+        },
+        "occupiedRooms": {
+          "type": "integer"
+        },
+        "pendingOrMaintenanceRooms": {
+          "type": "integer"
+        },
+        "floors": {
+          "type": "integer"
+        },
+        "openIssueClusters": {
+          "type": "integer"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": ["totalRooms", "freeRooms", "occupiedRooms", "pendingOrMaintenanceRooms", "floors", "openIssueClusters", "updatedAt"]
+    }
+  },
+  "firestore": {
+    "/users/{uid}": {
+      "schema": { "$ref": "#/entities/UserProfile" },
+      "description": "Private user account profiles with RBAC roles and permissions (PII isolated to owner or admin)."
+    },
+    "/users/{uid}/meta/notifications": {
+      "schema": { "$ref": "#/entities/UserNotificationState" },
+      "description": "Per-user read notification IDs (bounded array <= 80)."
+    },
+    "/directory/{uid}": {
+      "schema": { "$ref": "#/entities/DirectoryMember" },
+      "description": "Non-PII display directory for faculty and staff schedule attribution."
+    },
+    "/roleTemplates/{role}": {
+      "schema": { "$ref": "#/entities/RoleTemplate" },
+      "description": "Administrator-managed baseline permission templates by role."
+    },
+    "/rooms/{roomId}": {
+      "schema": { "$ref": "#/entities/CampusRoom" },
+      "description": "All 37 TSEC campus classrooms and labs across Floors 1-4."
+    },
+    "/timetableSlots/{slotId}": {
+      "schema": { "$ref": "#/entities/TimetableSlot" },
+      "description": "Weekly lecture and lab schedule entries linked to rooms."
+    },
+    "/bookingRequests/{bookingId}": {
+      "schema": { "$ref": "#/entities/BookingRequest" },
+      "description": "Club and event room reservation requests with approval workflow."
+    },
+    "/equipmentIssues/{issueId}": {
+      "schema": { "$ref": "#/entities/EquipmentIssue" },
+      "description": "Auto-clustered equipment and facility maintenance tickets."
+    },
+    "/notifications/{notifId}": {
+      "schema": { "$ref": "#/entities/Notification" },
+      "description": "Role-targeted real-time campus notifications."
+    },
+    "/meta/campus": {
+      "schema": { "$ref": "#/entities/CampusMeta" },
+      "description": "One-time campus seeding sentinel document."
+    },
+    "/publicSummary/live": {
+      "schema": { "$ref": "#/entities/PublicSummary" },
+      "description": "Public aggregate room count summary (zero PII)."
+    }
+  }
+}

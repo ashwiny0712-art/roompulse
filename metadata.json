@@ -1,0 +1,6 @@
+{
+  "name": "RoomPulse",
+  "description": "Live classroom, lab, and facility finder with real-time availability, role-based booking workflows, schedule management, and facility health tracking.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
