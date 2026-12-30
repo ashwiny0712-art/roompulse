@@ -1,14 +1,39 @@
-import { initializeApp } from 'firebase/app';
+import { initializeApp, type FirebaseOptions } from 'firebase/app';
 import { getAuth, GoogleAuthProvider } from 'firebase/auth';
 import { doc, getDocFromServer, getFirestore } from 'firebase/firestore';
-import firebaseConfig from '../../firebase-applet-config.json';
 
 export const BOOTSTRAP_ADMIN_EMAIL = 'ashwiny07.12@gmail.com';
 
+const requiredEnv = (name: keyof ImportMetaEnv): string => {
+  const value = import.meta.env[name];
+  if (!value || !value.trim()) {
+    throw new Error(
+      `Missing required environment variable: ${name}. Add it to your local .env.local file or Vercel Environment Variables.`,
+    );
+  }
+  return value.trim();
+};
+
+const firebaseConfig: FirebaseOptions = {
+  apiKey: requiredEnv('VITE_FIREBASE_API_KEY'),
+  authDomain: requiredEnv('VITE_FIREBASE_AUTH_DOMAIN'),
+  projectId: requiredEnv('VITE_FIREBASE_PROJECT_ID'),
+  storageBucket: requiredEnv('VITE_FIREBASE_STORAGE_BUCKET'),
+  messagingSenderId: requiredEnv('VITE_FIREBASE_MESSAGING_SENDER_ID'),
+  appId: requiredEnv('VITE_FIREBASE_APP_ID'),
+};
+
+const measurementId = import.meta.env.VITE_FIREBASE_MEASUREMENT_ID?.trim();
+if (measurementId) {
+  firebaseConfig.measurementId = measurementId;
+}
+
+const firestoreDatabaseId = requiredEnv('VITE_FIREBASE_DATABASE_ID');
+
 export const app = initializeApp(firebaseConfig);
 
-// CRITICAL: Always pass the explicit provisioned Firestore database ID
-export const db = getFirestore(app, firebaseConfig.firestoreDatabaseId);
+// Pass the explicit provisioned Firestore database ID from environment variables
+export const db = getFirestore(app, firestoreDatabaseId);
 export const auth = getAuth(app);
 
 export const googleProvider = new GoogleAuthProvider();
